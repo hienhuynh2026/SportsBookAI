@@ -12,6 +12,8 @@ import { classifyGameStatus } from "./gameStatus";
 const PROPS_API_URL = backendApiUrl("/api/props");
 const BOOK_PROPS_API_URL = (name: string) => backendApiUrl(`/api/props/odds/${name}`);
 const PROPS_TOPIC = "props";
+const RECONNECT_INTERVAL = 5000; // 5s between retries
+const MAX_RECONNECT_ATTEMPTS = 10;
 
 function isGameLive(status: string | undefined): boolean {
   const s = (status ?? "").trim().toLowerCase();
@@ -30,7 +32,7 @@ function isGameLive(status: string | undefined): boolean {
 }
 
 function getHeadshotUrl(espnPlayerId: string): string {
-  return `https://a.espncdn.com/i/headshots/nba/players/full/${espnPlayerId}.png`;
+  return `https://a.espncdn.com/i/headshots/wnba/players/full/${espnPlayerId}.png`;
 }
 
 function isPropsSnapshotResponse(
@@ -59,6 +61,8 @@ export default function PropsPageClient() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectAttemptsRef = useRef(0);
 
   const [snapshot, setSnapshot] = useState<PropsSnapshotResponse>({
     updated_at: null,
@@ -174,46 +178,80 @@ export default function PropsPageClient() {
   }, []);
 
   useEffect(() => {
-    const ws = new WebSocket(BACKEND_WS_URL);
-    wsRef.current = ws;
-    setConnectionStatus("connecting");
+    // Set once the effect tears down, so an in-flight close handler knows the
+    // disconnect was intentional and does not schedule a reconnect.
+    let cancelled = false;
 
-    ws.onopen = () => {
-      setConnectionStatus("connected");
-      setError(null);
-      ws.send(JSON.stringify({ action: "subscribe", topic: PROPS_TOPIC }));
-    };
+    const connect = () => {
+      if (cancelled) return;
 
-    ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data && typeof data === "object" && "ok" in data) {
-          return;
+      const ws = new WebSocket(BACKEND_WS_URL);
+      wsRef.current = ws;
+      setConnectionStatus("connecting");
+
+      ws.onopen = () => {
+        reconnectAttemptsRef.current = 0;
+        setConnectionStatus("connected");
+        setError(null);
+        ws.send(JSON.stringify({ action: "subscribe", topic: PROPS_TOPIC }));
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data && typeof data === "object" && "ok" in data) {
+            return;
+          }
+          if (isPropsSnapshotResponse(data)) {
+            setSnapshot(data);
+          }
+        } catch (e) {
+          console.error("Failed to parse props websocket message:", e);
         }
-        if (isPropsSnapshotResponse(data)) {
-          setSnapshot(data);
+      };
+
+      // A WebSocket error event carries no useful detail (it serializes to
+      // "{}"), so log the state we actually have. onclose always follows and
+      // owns the reconnect.
+      ws.onerror = () => {
+        console.warn(
+          `Props websocket error (readyState=${ws.readyState}, url=${BACKEND_WS_URL}); ` +
+            "will retry on close.",
+        );
+      };
+
+      ws.onclose = () => {
+        wsRef.current = null;
+        if (cancelled) return;
+
+        if (reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
+          reconnectAttemptsRef.current += 1;
+          setConnectionStatus("connecting");
+          setError(null);
+          reconnectTimeoutRef.current = setTimeout(connect, RECONNECT_INTERVAL);
+        } else {
+          setConnectionStatus("disconnected");
+          setError("Lost connection to the server. Refresh to retry.");
         }
-      } catch (e) {
-        console.error("Failed to parse props websocket message:", e);
-      }
+      };
     };
 
-    ws.onerror = (event) => {
-      console.error("Props websocket error:", event);
-      setConnectionStatus("error");
-      setError("WebSocket connection error");
-    };
-
-    ws.onclose = () => {
-      setConnectionStatus("disconnected");
-    };
+    connect();
 
     return () => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ action: "unsubscribe", topic: PROPS_TOPIC }));
+      cancelled = true;
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
       }
-      ws.close();
-      wsRef.current = null;
+      const ws = wsRef.current;
+      if (ws) {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ action: "unsubscribe", topic: PROPS_TOPIC }));
+        }
+        ws.close();
+        wsRef.current = null;
+      }
     };
   }, []);
 

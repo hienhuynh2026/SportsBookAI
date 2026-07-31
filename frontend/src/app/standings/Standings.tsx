@@ -56,7 +56,7 @@ export default function Standings() {
     <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-6 flex flex-col">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">
-          NBA Standings
+          WNBA Standings
         </h2>
 
         {/* Conference Toggle */}
@@ -136,7 +136,7 @@ export default function Standings() {
                     <td className="py-2.5">
                       <div className="flex items-center gap-2">
                         <LazyImage
-                          src={`https://a1.espncdn.com/combiner/i?img=/i/teamlogos/nba/500/scoreboard/${team.team_abbreviation}.png&h=456&w=456`}
+                          src={`https://a1.espncdn.com/combiner/i?img=/i/teamlogos/wnba/500/${team.team_abbreviation}.png&h=456&w=456`}
                           width={20}
                           height={20}
                           alt={`${team.team_city} ${team.team_name} logo`}

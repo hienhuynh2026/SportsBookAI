@@ -12,12 +12,12 @@ from util import fetch_espn_lineups
 from .features import build_player_feature_context, build_stat_features
 from .model_runner import predict_remaining
 from .season_stats import (
-    current_nba_season_key,
+    current_wnba_season_key,
     get_player_season_features,
 )
 from .store import build_snapshot, empty_snapshot
 
-_ESPN_SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary"
+_ESPN_SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/summary"
 _TIMEOUT = 10
 
 
@@ -189,7 +189,7 @@ def _new_debug_stats(target_date: str, season_key: str) -> dict[str, Any]:
 
 def compute_live_props_snapshot(game_date: str | None = None, debug: bool = False) -> dict[str, Any]:
     target_date = game_date or _today_yyyymmdd()
-    season_key = current_nba_season_key()
+    season_key = current_wnba_season_key()
     debug_stats = _new_debug_stats(target_date, season_key) if debug else None
 
     try:

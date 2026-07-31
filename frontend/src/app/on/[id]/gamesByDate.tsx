@@ -119,7 +119,7 @@ export default function GamesByDate({ id }: { id: string }) {
             )}
           </div>
 
-          {/* RIGHT: NBA Standings (2/7) */}
+          {/* RIGHT: WNBA Standings (2/7) */}
           <div className="col-span-2">
             <Standings />
           </div>

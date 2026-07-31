@@ -24,7 +24,7 @@ import threading
 from tqdm import tqdm
 from nba_api.stats.endpoints import leaguegamefinder, leaguedashplayerstats
 
-SEC_PER_QUARTER = 720
+SEC_PER_QUARTER = 600
 OT_PERIOD_SEC = 300
 REGULATION_SEC = 4 * SEC_PER_QUARTER
 TOP_N_HIGH = 5   # top scorers per team (high ppg)

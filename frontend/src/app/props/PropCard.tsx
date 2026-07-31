@@ -7,7 +7,7 @@ import { teamPrimaryColors, teamSecondaryColors } from "../resources/colors";
 import { classifyGameStatus } from "./gameStatus";
 
 function getHeadshotUrl(espnPlayerId: string): string {
-  return `https://a.espncdn.com/i/headshots/nba/players/full/${espnPlayerId}.png`;
+  return `https://a.espncdn.com/i/headshots/wnba/players/full/${espnPlayerId}.png`;
 }
 
 function normalizeTeamAbbr(teamAbbr: string): string {

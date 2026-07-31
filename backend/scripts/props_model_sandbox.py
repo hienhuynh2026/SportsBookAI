@@ -47,7 +47,7 @@ FEATURE_COLUMNS = {
 }
 
 SAMPLE = {
-    "seconds_remaining": 2880,
+    "seconds_remaining": 2400,
     "current_points": 0,
     "current_rebounds": 0,
     "current_assists": 0,

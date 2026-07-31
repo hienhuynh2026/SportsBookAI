@@ -1,21 +1,39 @@
+// WNBA team colors, sourced from ESPN's teams endpoint.
+// Several abbreviations (ATL, CHI, DAL, IND, MIN, NY, PHX, POR, TOR, WSH, LA, GS)
+// collide with NBA franchises but refer to different teams, so these must not be
+// mixed with an NBA palette.
 export const teamPrimaryColors: { [key: string]: string } = {
-  LAL: '#552583', BOS: '#007A33', GS:  '#1D428A', MIA: '#98002E',
-  DEN: '#0E2240', PHX: '#1D1160', DAL: '#00538C', MIL: '#00471B',
-  LAC: '#1D428A', NY:  '#006BB6', SA:  '#C4CED4', TOR: '#CE1141',
-  BKN: '#000000', ATL: '#E03A3E', CLE: '#860038', CHI: '#CE1141',
-  MIN: '#0C2340', NO:  '#0C2340', DET: '#C8102E', HOU: '#CE1141',
-  OKC: '#007AC1', UTAH:'#002B5C', MEM: '#5D76A9', POR: '#E03A3E',
-  SAC: '#5A2D81', IND: '#002D62', CHA: '#1D1160', WSH: '#002B5C',
-  ORL: '#0077C0', PHI: '#006BB6'
+  ATL: '#E31837', // Dream
+  CHI: '#5091CD', // Sky
+  CON: '#F05023', // Sun
+  DAL: '#002B5C', // Wings
+  GS:  '#B38FCF', // Valkyries
+  IND: '#002D62', // Fever
+  LA:  '#552583', // Sparks
+  LV:  '#A7A8AA', // Aces
+  MIN: '#266092', // Lynx
+  NY:  '#86CEBC', // Liberty
+  PHX: '#3C286E', // Mercury
+  POR: '#CEE5EB', // Fire
+  SEA: '#2C5235', // Storm
+  TOR: '#33476D', // Tempo
+  WSH: '#E03A3E', // Mystics
 };
 
 export const teamSecondaryColors: { [key: string]: string } = {
-  LAL: '#FDB927', BOS: '#BA9653', GS:  '#FFC72C', MIA: '#F9A01B',
-  DEN: '#FEC524', PHX: '#E56020', DAL: '#B8C4CA', MIL: '#0077C0',
-  LAC: '#C8102E', NY:  '#F58426', SA:  '#000000', TOR: '#B4975A',
-  BKN: '#FFFFFF', ATL: '#C8D32F', CLE: '#FDBB30', CHI: '#000000',
-  MIN: '#236192', NO:  '#85714D', DET: '#006BB6', HOU: '#C4CED4',
-  OKC: '#FDBB30', UTAH:'#F9A01B', MEM: '#F5B112', POR: '#000000',
-  SAC: '#63727A', IND: '#FDBB30', CHA: '#00788C', WSH: '#C4CED4',
-  ORL: '#C4CED4', PHI: '#ED174C'
+  ATL: '#5091CC',
+  CHI: '#FFD520',
+  CON: '#0A2240',
+  DAL: '#C4D600',
+  GS:  '#000000',
+  IND: '#E03A3E',
+  LA:  '#FDB927',
+  LV:  '#000000',
+  MIN: '#79BC43',
+  NY:  '#000000',
+  PHX: '#FA4B0A',
+  POR: '#000000',
+  SEA: '#FEE11A',
+  TOR: '#7B1B38',
+  WSH: '#002B5C',
 };

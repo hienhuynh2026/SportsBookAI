@@ -9,10 +9,32 @@ from nba_api.stats.endpoints import leaguedashplayerstats
 
 SeasonFeatureSet = dict[str, float]
 
-_ESPN_SPLITS_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/athletes/{athlete_id}/splits"
-_ESPN_GAMELOG_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/athletes/{athlete_id}/gamelog"
-_ESPN_CORE_STATS_URL = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/athletes/{athlete_id}/statistics"
-_ESPN_COMMON_V3_STATS_URL = "https://site.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{athlete_id}/stats" #primary URL
+# stats.nba.com LeagueID: "00" = NBA, "10" = WNBA.
+WNBA_LEAGUE_ID = "10"
+
+# stats.nba.com and ESPN use different WNBA team abbreviations. Everything in
+# this module is keyed by the ESPN form, because that is what the rest of the
+# app (scoreboard, rosters, lineups) speaks. Teams not listed here already
+# agree: ATL, CHI, CON, DAL, IND, MIN, PHX, SEA, TOR.
+_STATS_TO_ESPN_ABBREV = {
+    "LVA": "LV",    # Las Vegas Aces
+    "NYL": "NY",    # New York Liberty
+    "WAS": "WSH",   # Washington Mystics
+    "LAS": "LA",    # Los Angeles Sparks
+    "GSV": "GS",    # Golden State Valkyries
+    "PDX": "POR",   # Portland Fire
+}
+
+
+def normalize_team_abbrev(abbrev: str | None) -> str:
+    """Map a stats.nba.com team abbreviation onto its ESPN equivalent."""
+    key = str(abbrev or "").upper()
+    return _STATS_TO_ESPN_ABBREV.get(key, key)
+
+_ESPN_SPLITS_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/athletes/{athlete_id}/splits"
+_ESPN_GAMELOG_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/athletes/{athlete_id}/gamelog"
+_ESPN_CORE_STATS_URL = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/wnba/athletes/{athlete_id}/statistics"
+_ESPN_COMMON_V3_STATS_URL = "https://site.api.espn.com/apis/common/v3/sports/basketball/wnba/athletes/{athlete_id}/stats" #primary URL
 _TIMEOUT = 8
 
 _cache_date: date | None = None
@@ -53,12 +75,14 @@ def _merge_feature_sets(primary: SeasonFeatureSet, fallback: SeasonFeatureSet) -
     return merged
 
 
-def current_nba_season_key(now: datetime | None = None) -> str:
+def current_wnba_season_key(now: datetime | None = None) -> str:
+    """
+    WNBA seasons are identified by a single calendar year ("2026"), unlike the
+    NBA's split-year key ("2025-26"). The season runs May-October, so the
+    current calendar year is the season for the entire year.
+    """
     ts = now or datetime.now(UTC)
-    year = ts.year
-    if ts.month >= 10:
-        return f"{year}-{str(year + 1)[-2:]}"
-    return f"{year - 1}-{str(year)[-2:]}"
+    return str(ts.year)
 
 
 def _ensure_daily_cache() -> None:
@@ -94,10 +118,10 @@ def _safe_float(value: Any) -> float | None:
 
 
 def _season_key_to_espn_year(season_key: str) -> int | None:
+    """WNBA season keys are already a 4-digit year, so this is a plain parse."""
     try:
-        suffix = season_key.split("-")[1]
-        return int(f"20{suffix}")
-    except Exception:
+        return int(season_key)
+    except (TypeError, ValueError):
         return None
 
 
@@ -283,7 +307,10 @@ def _load_nba_season_table(season_key: str) -> dict[str, Any]:
         return _nba_season_tables[season_key]
 
     try:
-        dash = leaguedashplayerstats.LeagueDashPlayerStats(season=season_key)
+        dash = leaguedashplayerstats.LeagueDashPlayerStats(
+            season=season_key,
+            league_id_nullable=WNBA_LEAGUE_ID,
+        )
         df = dash.get_data_frames()[0]
     except Exception as e:
         print(f"[season_stats] LeagueDashPlayerStats failed for {season_key}: {e}")
@@ -319,7 +346,7 @@ def _load_nba_season_table(season_key: str) -> dict[str, Any]:
         by_id[player_id] = features
 
         name = str(row.get("PLAYER_NAME") or "")
-        team = str(row.get("TEAM_ABBREVIATION") or "").upper()
+        team = normalize_team_abbrev(row.get("TEAM_ABBREVIATION"))
         if name and team:
             by_name_team[(_normalize_name(name), team)] = player_id
             by_team_top_mpg.setdefault(team, []).append(
@@ -328,6 +355,7 @@ def _load_nba_season_table(season_key: str) -> dict[str, Any]:
                     "player_name": name,
                     "team_abbr": team,
                     "season_mpg": float(mpg or 0.0),
+                    "games_played": float(gp or 0.0),
                 }
             )
 
@@ -345,10 +373,29 @@ def _load_nba_season_table(season_key: str) -> dict[str, Any]:
 
 
 def get_team_top_mpg_players(season_key: str, team_abbr: str, limit: int = 5) -> list[dict[str, Any]]:
+    """
+    Return a team's highest-minute players, best-effort projected starters.
+
+    Ranking on raw minutes-per-game alone is misleading: a deep-bench player
+    who appeared in one overtime game can post a higher average than a starter.
+    So we first drop players who have not appeared in a meaningful share of the
+    team's games, then rank what is left.
+    """
     _ensure_daily_cache()
     table = _load_nba_season_table(season_key)
-    team_key = str(team_abbr or "").upper()
+    team_key = normalize_team_abbrev(team_abbr)
     players = list(table.get("by_team_top_mpg", {}).get(team_key, []))
+    if not players:
+        return []
+
+    max_gp = max((float(p.get("games_played") or 0.0) for p in players), default=0.0)
+    if max_gp > 0:
+        min_gp = max(3.0, 0.4 * max_gp)
+        eligible = [p for p in players if float(p.get("games_played") or 0.0) >= min_gp]
+        # Only apply the filter when it still leaves a full lineup to pick from.
+        if len(eligible) >= limit:
+            players = eligible
+
     return players[: max(0, int(limit))]
 
 
@@ -364,7 +411,7 @@ def register_player_identity(
         return _espn_to_nba_id_cache[espn_player_id]
 
     table = _load_nba_season_table(season_key)
-    lookup_key = (_normalize_name(player_name), str(team_abbr or "").upper())
+    lookup_key = (_normalize_name(player_name), normalize_team_abbrev(team_abbr))
     nba_player_id = table.get("by_name_team", {}).get(lookup_key)
     if nba_player_id is None:
         return None

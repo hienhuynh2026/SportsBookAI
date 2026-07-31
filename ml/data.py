@@ -56,6 +56,7 @@ def _fetch_player_game_logs_via_individual(season: str, season_type: str) -> pd.
             season=season,
             season_type_all_star=season_type,
             per_mode_detailed="PerGame",
+            league_id_nullable=cfg.LEAGUE_ID,
         )
         all_players = dash.get_data_frames()[0]
     except Exception as e:
@@ -114,6 +115,7 @@ def fetch_player_game_logs(season: str, season_type: str) -> pd.DataFrame:
         pgl = playergamelogs.PlayerGameLogs(
             season_nullable=season,
             season_type_nullable=season_type,
+            league_id_nullable=cfg.LEAGUE_ID,
         )
         result = pgl.get_data_frames()[0]
         if not result.empty:
@@ -154,7 +156,7 @@ def fetch_team_game_logs(season: str, season_type: str) -> pd.DataFrame:
         lgf = leaguegamefinder.LeagueGameFinder(
             season_nullable=season,
             season_type_nullable=season_type,
-            league_id_nullable="00",
+            league_id_nullable=cfg.LEAGUE_ID,
         )
         df = lgf.get_data_frames()[0]
     except Exception as e:
@@ -186,6 +188,7 @@ def fetch_team_advanced_stats(season: str, season_type: str) -> pd.DataFrame:
             season=season,
             season_type_all_star=season_type,
             measure_type_detailed_defense="Advanced",
+            league_id_nullable=cfg.LEAGUE_ID,
         )
         df = ts.get_data_frames()[0]
     except Exception as e:

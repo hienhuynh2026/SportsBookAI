@@ -23,23 +23,19 @@ load_dotenv()
 
 import requests
 
-from nba_api.stats.endpoints import leaguestandings
-
 ODDS_API_KEY = os.getenv("ODDS_API_KEY")
 
-# NBA stats API TeamID -> ESPN-style abbreviation (for matching scoreboard teams)
-_NBA_TEAM_ID_TO_ABBREV = {
-    1610612737: "ATL", 1610612738: "BOS", 1610612751: "BKN", 1610612766: "CHA",
-    1610612741: "CHI", 1610612739: "CLE", 1610612742: "DAL", 1610612743: "DEN",
-    1610612765: "DET", 1610612744: "GSW", 1610612745: "HOU", 1610612754: "IND",
-    1610612746: "LAC", 1610612747: "LAL", 1610612763: "MEM", 1610612748: "MIA",
-    1610612749: "MIL", 1610612750: "MIN", 1610612740: "NOP", 1610612752: "NYK",
-    1610612760: "OKC", 1610612753: "ORL", 1610612755: "PHI", 1610612756: "PHX",
-    1610612757: "POR", 1610612758: "SAC", 1610612759: "SAS", 1610612761: "TOR",
-    1610612762: "UTA", 1610612764: "WAS",
+# ESPN WNBA TeamID -> abbreviation (for matching scoreboard teams).
+# Note these are ESPN's WNBA ids, which are small integers unlike the NBA's
+# 1610612xxx stats ids. GS/TOR/POR are the recent expansion franchises.
+_WNBA_TEAM_ID_TO_ABBREV = {
+    3: "DAL", 5: "IND", 6: "LA", 8: "MIN",
+    9: "NY", 11: "PHX", 14: "SEA", 16: "WSH",
+    17: "LV", 18: "CON", 19: "CHI", 20: "ATL",
+    129689: "GS", 131935: "TOR", 132052: "POR",
 }
 
-_ESPN_STANDINGS_URL = "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings"
+_ESPN_STANDINGS_URL = "https://site.api.espn.com/apis/v2/sports/basketball/wnba/standings"
 _ESPN_STANDINGS_TIMEOUT = 10
 _ESPN_STANDINGS_RETRIES = 3
 _STANDINGS_CACHE: list[dict[str, Any]] | None = None
@@ -69,8 +65,9 @@ def _load_wp_model():
         print(f"WP model load failed ({_ML_MODEL_PATH}): {e}. Using fallback probabilities.")
         return None
 
-_SEC_PER_QUARTER = 720
-_SEC_TOTAL_REGULATION = 2880
+# WNBA: 4 x 10-minute quarters (40-minute regulation), 5-minute overtime.
+_SEC_PER_QUARTER = 600
+_SEC_TOTAL_REGULATION = 2400
 _SEC_OT = 300
 
 def parse_status(status: str) -> tuple[int | None, int | None]:
@@ -84,7 +81,7 @@ def parse_status(status: str) -> tuple[int | None, int | None]:
     if "Pregame" in status or "Scheduled" in status:
         return 1, _SEC_TOTAL_REGULATION
     if "Halftime" in status:
-        return 2, _SEC_TOTAL_REGULATION // 2  # 1440
+        return 2, _SEC_TOTAL_REGULATION // 2  # 1200
     if "Overtime" in status:
         return 5, _SEC_OT
     if "End of 1st" in status:
@@ -158,7 +155,7 @@ def calculate(
         home_score = 0
         away_score = 0
         period = 1
-        seconds_remaining = 48 * 60  # 48 minutes = 2880 seconds
+        seconds_remaining = _SEC_TOTAL_REGULATION  # 40 minutes = 2400 seconds
         point_diff = 0
     elif status and "final" in status.lower():
         home_win_prob = 0.0 if home_score < away_score else 100.0
@@ -444,7 +441,7 @@ def _fetch_team_roster(team_abbreviation: str) -> list[dict[str, Any]]:
     """
     Fetch the full roster for an NBA team from the ESPN API.
 
-    Uses ``https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{slug}/roster``
+    Uses ``https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/teams/{slug}/roster``
     and extracts each active player's name, position abbreviation, salary,
     and player ID.
 
@@ -466,7 +463,7 @@ def _fetch_team_roster(team_abbreviation: str) -> list[dict[str, Any]]:
             return _ROSTER_CACHE[team_abbreviation]
 
     slug = _ESPN_TEAM_SLUGS.get(team_abbreviation, team_abbreviation.lower())
-    url = f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{slug}/roster"
+    url = f"https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/teams/{slug}/roster"
 
     try:
         resp = requests.get(url, timeout=10)
@@ -515,6 +512,61 @@ def _fetch_team_roster(team_abbreviation: str) -> list[dict[str, Any]]:
     _ROSTER_CACHE_AT[team_abbreviation] = now
 
     return roster
+
+
+def _pick_starters_by_minutes(
+    roster: list[dict[str, Any]],
+    team_abbrev: str,
+) -> list[dict[str, Any]]:
+    """
+    Select a projected starting five by season minutes per game.
+
+    This is the preferred fallback for the WNBA. ESPN publishes no contract
+    data for the league, so every player comes back with salary 0 and
+    ``_pick_starters_by_salary`` degrades into "alphabetical by position"
+    (ESPN returns rosters alphabetically) -- which reliably drops stars.
+
+    Minutes per game come from stats.nba.com and are matched back onto the
+    ESPN roster by normalized name, so the returned dicts keep the ESPN ids
+    the rest of the lineup pipeline needs.
+
+    Returns [] when fewer than 5 players can be matched, so the caller can
+    fall back to the salary heuristic.
+    """
+    if not roster or not team_abbrev:
+        return []
+
+    try:
+        from services.live_props.season_stats import (
+            current_wnba_season_key,
+            get_team_top_mpg_players,
+        )
+
+        top = get_team_top_mpg_players(current_wnba_season_key(), team_abbrev, limit=8)
+    except Exception as e:
+        print(f"[_pick_starters_by_minutes] season lookup failed team={team_abbrev}: {e}")
+        return []
+
+    if not top:
+        return []
+
+    def _norm(name: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
+
+    by_norm_name = {_norm(p.get("name")): p for p in roster}
+
+    starters: list[dict[str, Any]] = []
+    used_ids: set[str] = set()
+    for entry in top:
+        if len(starters) >= 5:
+            break
+        match = by_norm_name.get(_norm(entry.get("player_name")))
+        if match is None or match["player_id"] in used_ids:
+            continue
+        starters.append(match)
+        used_ids.add(match["player_id"])
+
+    return starters if len(starters) >= 5 else []
 
 
 def _pick_starters_by_salary(roster: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -600,8 +652,8 @@ def fetch_salary_based_lineups(game_date: str) -> dict[str, Any]:
                 "total_games": int,
             }
     """
-    _ESPN_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
-    _ESPN_SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary"
+    _ESPN_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard"
+    _ESPN_SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/summary"
     _TIMEOUT = 10
 
     # 1. Discover games for the requested date
@@ -712,9 +764,15 @@ def fetch_salary_based_lineups(game_date: str) -> dict[str, Any]:
             else:
                 team_abbrev = info.get("team_abbreviation", "")
                 roster = _fetch_team_roster(team_abbrev)
-                salary_starters = _pick_starters_by_salary(roster)
+                # Minutes-per-game first; salary is only meaningful for leagues
+                # where ESPN publishes contract data (it does not for the WNBA).
+                salary_starters = _pick_starters_by_minutes(roster, team_abbrev)
+                fallback_method = "minutes"
+                if not salary_starters:
+                    salary_starters = _pick_starters_by_salary(roster)
+                    fallback_method = "salary"
                 print(
-                    f"[fetch_salary_based_lineups] fallback=salary side={side} "
+                    f"[fetch_salary_based_lineups] fallback={fallback_method} side={side} "
                     f"game_id={game_id} team={team_abbrev} starters={len(salary_starters)}"
                 )
                 formatted_starters = [
@@ -792,7 +850,7 @@ def get_player_props(player_name: str) -> dict[str, Any]:
     Get player props from SportsGameOdds API.
     Retrieves points, rebounds, and assist O/U lines for a given player for different betting platforms.
     Uses a single request for all three stats.
-    https://api.sportsgameodds.com/v2/events?apiKey=API_KEY_HERE&leagueID=NBA&oddsAvailable=true&oddIDs=...
+    https://api.sportsgameodds.com/v2/events?apiKey=API_KEY_HERE&leagueID=WNBA&oddsAvailable=true&oddIDs=...
 
     Args:
         player_name: The name of the player to get props for.
@@ -804,7 +862,7 @@ def get_player_props(player_name: str) -> dict[str, Any]:
         f"rebounds-{player_entity_id}-game-ou-over,rebounds-{player_entity_id}-game-ou-under,"
         f"assists-{player_entity_id}-game-ou-over,assists-{player_entity_id}-game-ou-under"
     )
-    url = f"https://api.sportsgameodds.com/v2/events?apiKey={ODDS_API_KEY}&leagueID=NBA&oddsAvailable=true&oddIDs={odd_ids}"
+    url = f"https://api.sportsgameodds.com/v2/events?apiKey={ODDS_API_KEY}&leagueID=WNBA&oddsAvailable=true&oddIDs={odd_ids}"
 
     try:
         _wait_sportsgameodds_rate_limit()
@@ -939,12 +997,16 @@ def fetch_standings_from_espn() -> list[dict[str, Any]]:
             west: list[dict[str, Any]] = []
 
             for child in raw.get("children") or []:
-                conf_name = (child.get("abbreviation") or child.get("name") or "").lower()
+                # ESPN's WNBA feed abbreviates conferences as "E"/"W" while the
+                # full name is "Eastern Conference", so prefer the name and fall
+                # back to an exact single-letter abbreviation match.
+                conf_name = (child.get("name") or "").lower()
+                conf_abbrev = (child.get("abbreviation") or "").lower()
                 standings_block = child.get("standings") or {}
                 entries = standings_block.get("entries") or child.get("entries") or []
-                if "east" in conf_name:
+                if "east" in conf_name or conf_abbrev == "e":
                     east = _normalize_espn_entries(entries, "East")
-                elif "west" in conf_name:
+                elif "west" in conf_name or conf_abbrev == "w":
                     west = _normalize_espn_entries(entries, "West")
 
             if not east and not west:
@@ -973,7 +1035,7 @@ def fetch_standings_from_espn() -> list[dict[str, Any]]:
 def _l10_by_abbrev_from_espn_standings() -> dict[str, tuple[int, int]]:
     """
     Build mapping abbreviation -> (l10_wins, l10_losses) from fetch_standings_from_espn().
-    Uses team_id from standings + _NBA_TEAM_ID_TO_ABBREV (ESPN uses same team IDs as NBA).
+    Uses team_id from standings + _WNBA_TEAM_ID_TO_ABBREV.
     """
     abbrev_to_l10: dict[str, tuple[int, int]] = {}
     data = fetch_standings_from_espn()
@@ -984,11 +1046,9 @@ def _l10_by_abbrev_from_espn_standings() -> dict[str, tuple[int, int]]:
         team_id = entry.get("team_id")
         l10_str = (entry.get("team_L10") or "").strip()
         w, l = _parse_l10(l10_str)
-        abbrev = _NBA_TEAM_ID_TO_ABBREV.get(team_id)
+        abbrev = _WNBA_TEAM_ID_TO_ABBREV.get(team_id)
         if abbrev:
             abbrev_to_l10[abbrev] = (w, l)
-    if "UTA" in abbrev_to_l10:
-        abbrev_to_l10["UTAH"] = abbrev_to_l10["UTA"]
     return abbrev_to_l10
 
 
@@ -997,7 +1057,7 @@ def fetch_full_game_stats() -> list[dict[str, Any]]:
     Fetch full game data from ESPN API with all stats.
     Used by /api/games/stats endpoint for detailed statistics.
     """
-    url = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
+    url = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard"
     resp = requests.get(url, timeout=10)
     resp.raise_for_status()
     raw = resp.json()
@@ -1024,7 +1084,7 @@ def fetch_dashboard_games(game_date: str | None = None) -> list[dict[str, Any]]:
     If game_date is provided (YYYY-MM-DD or YYYYMMDD), requests that date so
     today and future dates show the correct day's schedule.
     """
-    url = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
+    url = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/scoreboard"
     if game_date:
         d = game_date.replace("-", "")[:8]
         if len(d) == 8:

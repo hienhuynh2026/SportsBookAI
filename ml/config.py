@@ -3,10 +3,16 @@ Central configuration for the player prop probability model.
 All tunable knobs live here so they are easy to find and adjust.
 """
 
+# ---- League ------------------------------------------------------------------
+# stats.nba.com LeagueID: "00" = NBA, "10" = WNBA.
+LEAGUE_ID = "10"
+
 # ---- Seasons to pull --------------------------------------------------------
+# WNBA seasons are keyed by a single calendar year, not the NBA's "2025-26".
 # Current season + two prior seasons for volume.
-SEASONS_REGULAR = ["2023-24", "2024-25", "2025-26"]
-SEASONS_PLAYOFF = ["2023-24", "2024-25", "2025-26"]
+SEASONS_REGULAR = ["2024", "2025", "2026"]
+# 2026 playoffs have not started yet; the pull tolerates empty results.
+SEASONS_PLAYOFF = ["2024", "2025", "2026"]
 
 # ---- API rate limiting -------------------------------------------------------
 API_DELAY_SECONDS = 0.6

@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "sportsbetAI - NBA Win Probabilities & Prop Bets",
-  description: "View live win probabilities and prop bets for NBA games",
+  title: "sportsbetAI - WNBA Win Probabilities & Prop Bets",
+  description: "View live win probabilities and prop bets for WNBA games",
 };
 
 const themeScript = `

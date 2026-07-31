@@ -130,7 +130,7 @@ export default function GameClient({ id }: { id: string }) {
             <div className="flex-1 text-center">
               {game && (
                 <Image
-                  src={`https://a1.espncdn.com/combiner/i?img=/i/teamlogos/nba/500/scoreboard/${game?.away_abbreviation}.png&h=456&w=456`}
+                  src={`https://a1.espncdn.com/combiner/i?img=/i/teamlogos/wnba/500/${game?.away_abbreviation}.png&h=456&w=456`}
                   alt={`${game?.away_team} logo`}
                   width={180}
                   height={180}
@@ -231,7 +231,7 @@ export default function GameClient({ id }: { id: string }) {
             <div className="flex-1 text-center">
               {game && (
                 <Image
-                  src={`https://a1.espncdn.com/combiner/i?img=/i/teamlogos/nba/500/scoreboard/${game?.home_abbreviation}.png&h=456&w=456`}
+                  src={`https://a1.espncdn.com/combiner/i?img=/i/teamlogos/wnba/500/${game?.home_abbreviation}.png&h=456&w=456`}
                   alt={`${game?.home_team} logo`}
                   width={180}
                   height={180}

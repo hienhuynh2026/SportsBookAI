@@ -368,21 +368,35 @@ def assert_no_leakage(features_df: pd.DataFrame, stat: str) -> None:
     )
 
     # Verify rolling features use shift(1) -- spot check:
-    # For any player, the rolling_pts_5 at game N should NOT include game N's PTS.
+    # For any player, the rolling_pts_5 at game N must NOT include game N's PTS.
     # This is enforced by construction (shift(1) in build_features), but we verify.
+    #
+    # Callers drop each player's first game (all rolling features are NaN there),
+    # so we cannot assume row 0 is the player's true first game. Instead we check
+    # a row far enough in that its 5-game window lies entirely within the rows we
+    # still have: for position j >= WINDOW, rolling_pts_5[j] must equal the mean
+    # of PTS[j-WINDOW:j].  If the current game leaked in, the window would be
+    # PTS[j-WINDOW+1:j+1] instead and the means would differ.
     if "PTS" in features_df.columns and "rolling_pts_5" in features_df.columns:
-        sample = features_df.groupby("PLAYER_ID").head(10)
-        for pid, g in sample.groupby("PLAYER_ID"):
+        WINDOW = 5
+        checked = 0
+        for pid, g in features_df.groupby("PLAYER_ID"):
+            if checked >= 5:
+                break
             g = g.sort_values("GAME_DATE_PARSED")
-            if len(g) < 3:
+            if len(g) < WINDOW + 3:
                 continue
-            # Second game's rolling should equal first game's stat
-            first_pts = g.iloc[0]["PTS"]
-            second_rolling = g.iloc[1]["rolling_pts_5"]
-            if pd.notna(second_rolling):
-                assert abs(second_rolling - first_pts) < 0.01, (
-                    f"Rolling feature includes current game for player {pid}"
-                )
-            break
+            j = WINDOW + 1
+            expected = g["PTS"].iloc[j - WINDOW:j].mean()
+            actual = g["rolling_pts_5"].iloc[j]
+            if pd.isna(actual):
+                continue
+            assert abs(actual - expected) < 0.01, (
+                f"Rolling feature includes current game for player {pid}: "
+                f"rolling_pts_5={actual:.3f} but mean of prior {WINDOW} games "
+                f"is {expected:.3f}"
+            )
+            checked += 1
+        assert checked > 0, "Leakage check ran on zero players -- cannot verify."
 
-    print(f"  Leakage check passed for {stat}.")
+    print(f"  Leakage check passed for {stat} (verified {checked} players).")
